@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import { BookOpen, BrainCircuit, Calculator, CircleHelp, FileText, Menu, Plus, Send, Trash2, X } from "lucide-react";
+import { BookOpen, BrainCircuit, Calculator, CircleHelp, FileText, Menu, Plus, Send, Square, Trash2, X } from "lucide-react";
+import Markdown from "@/components/Markdown";
+import FlashcardDeck from "@/components/FlashcardDeck";
+import { parseFlashcards } from "@/lib/flashcards";
 
 type Mode = "tutor" | "solve" | "quiz" | "flashcards" | "summarize";
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; mode?: Mode };
 type Session = { id: string; title: string; subject: string; mode: Mode; messages: Message[]; updatedAt: number };
 
 const modes: {
@@ -34,7 +33,7 @@ const modes: {
   },
   {
     id: "flashcards", label: "Flashcards", icon: BookOpen,
-    description: "Generate question-and-answer cards to review",
+    description: "Generate a deck of cards you can flip through",
     placeholder: "Name a topic or paste your notes…",
     examples: ["Make flashcards for the main types of chemical bonds", "Make flashcards for key terms in supply and demand"]
   },
@@ -53,24 +52,6 @@ function makeSession(): Session {
   return { id: crypto.randomUUID(), title: "New session", subject: "General", mode: "tutor", messages: [], updatedAt: Date.now() };
 }
 
-/**
- * Language models often write math as \( ... \) and \[ ... \]. The Markdown renderer
- * only understands $...$ and $$...$$, and it also treats a backslash before ( or [ as an
- * escape, which is what produced the stray brackets and commas. Convert before rendering,
- * and leave fenced code blocks untouched.
- */
-function normalizeMath(text: string): string {
-  return text
-    .split(/(```[\s\S]*?```)/g)
-    .map((part, i) => {
-      if (i % 2 === 1) return part;
-      return part
-        .replace(/\\\[([\s\S]+?)\\\]/g, (_, m: string) => "\n\n$$\n" + m.trim() + "\n$$\n\n")
-        .replace(/\\\(([\s\S]+?)\\\)/g, (_, m: string) => "$" + m.trim() + "$");
-    })
-    .join("");
-}
-
 export default function StudyWorkspace() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -83,6 +64,7 @@ export default function StudyWorkspace() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     try {
@@ -103,14 +85,20 @@ export default function StudyWorkspace() {
     setActiveId(first.id);
   }, []);
 
+  // Save after each finished reply, not on every streamed chunk.
   useEffect(() => {
-    if (sessions.length) localStorage.setItem("studymate-sessions-v1", JSON.stringify(sessions));
-  }, [sessions]);
+    if (loading || !sessions.length) return;
+    try {
+      localStorage.setItem("studymate-sessions-v1", JSON.stringify(sessions));
+    } catch { /* Storage can be full or blocked; the app still works without it. */ }
+  }, [sessions, loading]);
 
   const active = useMemo(() => sessions.find(s => s.id === activeId), [sessions, activeId]);
   const messages = active?.messages || [];
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, loading]);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: loading ? "auto" : "smooth", block: "end" });
+  }, [messages, loading]);
 
   // Grow the text box with its content, up to a maximum height.
   useEffect(() => {
@@ -143,34 +131,80 @@ export default function StudyWorkspace() {
   function chooseMode(next: Mode) { setMode(next); updateActive({ mode: next }); }
   function chooseSubject(next: string) { setSubject(next); updateActive({ subject: next }); }
 
-  async function sendMessage(text = input, retry = false) {
-    const content = text.trim();
-    if (!content || loading || !active) return;
-    // On retry the user's message is already in the conversation, so don't add it twice.
-    const nextMessages: Message[] = retry ? messages : [...messages, { role: "user", content }];
-    setInput(""); setError(""); setLoading(true);
-    const title = messages.length === 0 ? content.slice(0, 42) + (content.length > 42 ? "…" : "") : active.title;
+  function stopGenerating() { abortRef.current?.abort(); }
+
+  /** Send a conversation to the API and show the reply as it streams in. */
+  async function run(nextMessages: Message[], title: string) {
+    if (!active) return;
+    const sessionId = active.id;
+    const requestMode = mode;
+    setError(""); setLoading(true);
     updateActive({ messages: nextMessages, title, subject, mode });
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let reply = "";
     try {
       const response = await fetch("/api/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages, subject, level, mode })
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          messages: nextMessages.map(m => ({ role: m.role, content: m.content })),
+          subject, level, mode
+        })
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to get a response.");
-      setSessions(prev => prev.map(s => s.id === activeId
-        ? { ...s, messages: [...nextMessages, { role: "assistant", content: data.reply }], updatedAt: Date.now() }
-        : s));
+      if (!response.ok) {
+        let message = "Unable to get a response.";
+        try { message = (await response.json()).error || message; } catch { /* not JSON */ }
+        throw new Error(message);
+      }
+      if (!response.body) throw new Error("Your browser could not read the streamed response.");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        reply += decoder.decode(value, { stream: true });
+        const snapshot = reply;
+        setSessions(prev => prev.map(s => s.id === sessionId
+          ? { ...s, messages: [...nextMessages, { role: "assistant", content: snapshot, mode: requestMode }], updatedAt: Date.now() }
+          : s));
+      }
+      if (!reply.trim()) throw new Error("The AI returned an empty response. Please try again.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      // Pressing Stop is not an error: keep whatever has already streamed in.
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err instanceof Error ? err.message : "Something went wrong.");
+      }
     } finally {
+      abortRef.current = null;
       setLoading(false);
       textareaRef.current?.focus();
     }
   }
 
+  function sendMessage(text = input) {
+    const content = text.trim();
+    if (!content || loading || !active) return;
+    const title = messages.length === 0 ? content.slice(0, 42) + (content.length > 42 ? "…" : "") : active.title;
+    setInput("");
+    void run([...messages, { role: "user", content }], title);
+  }
+
+  function retryLast() {
+    if (loading || !active) return;
+    let base = messages;
+    // Drop a partial reply so the request ends with the student's last message.
+    while (base.length && base[base.length - 1].role === "assistant") base = base.slice(0, -1);
+    if (!base.length) return;
+    void run(base, active.title);
+  }
+
   const currentMode = modes.find(m => m.id === mode) || modes[0];
   const hasMessages = messages.length > 0;
+  const lastIsAssistant = messages.length > 0 && messages[messages.length - 1].role === "assistant";
 
   return (
     <div className="app">
@@ -227,20 +261,26 @@ export default function StudyWorkspace() {
               </section>
             ) : (
               <section className="conversation">
-                {messages.map((m, i) => m.role === "user" ? (
-                  <div key={i} className="msg msg-user"><div className="bubble">{m.content}</div></div>
-                ) : (
-                  <div key={i} className="msg msg-ai">
-                    <div className="markdown">
-                      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>{normalizeMath(m.content)}</ReactMarkdown>
+                {messages.map((m, i) => {
+                  if (m.role === "user") {
+                    return <div key={i} className="msg msg-user"><div className="bubble">{m.content}</div></div>;
+                  }
+                  // Show a flip deck once a flashcard reply has finished streaming.
+                  const streaming = loading && i === messages.length - 1;
+                  const cards = m.mode === "flashcards" && !streaming ? parseFlashcards(m.content) : [];
+                  return (
+                    <div key={i} className="msg msg-ai">
+                      {cards.length >= 2
+                        ? <FlashcardDeck cards={cards} />
+                        : <div className="markdown"><Markdown>{m.content}</Markdown></div>}
                     </div>
-                  </div>
-                ))}
-                {loading && <div className="thinking"><i /><i /><i /><span>Thinking</span></div>}
+                  );
+                })}
+                {loading && !lastIsAssistant && <div className="thinking"><i /><i /><i /><span>Thinking</span></div>}
                 {error && (
                   <div className="error">
                     <span>{error}</span>
-                    <button onClick={() => sendMessage(messages[messages.length - 1]?.content, true)}>Try again</button>
+                    <button onClick={retryLast}>Try again</button>
                   </div>
                 )}
                 <div ref={bottomRef} />
@@ -275,7 +315,11 @@ export default function StudyWorkspace() {
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
               />
-              <button className="send" onClick={() => sendMessage()} disabled={!input.trim() || loading} aria-label="Send message"><Send size={16} /></button>
+              {loading ? (
+                <button className="send" onClick={stopGenerating} aria-label="Stop generating"><Square size={14} /></button>
+              ) : (
+                <button className="send" onClick={() => sendMessage()} disabled={!input.trim()} aria-label="Send message"><Send size={16} /></button>
+              )}
             </div>
             <p className="footnote">Press Enter to send, Shift+Enter for a new line. StudyMate can make mistakes, so check important details.</p>
           </div>
