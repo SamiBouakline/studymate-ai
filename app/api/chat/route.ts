@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createRateLimiter } from "../../../lib/rateLimit.ts";
-import { parseSseLine } from "../../../lib/sse.ts";
+import { createRateLimiter } from "@/lib/rateLimit";
+import { parseSseLine } from "@/lib/sse";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
