@@ -5,6 +5,7 @@ import { BookOpen, BrainCircuit, Calculator, CircleHelp, FileText, Menu, Plus, S
 import Markdown from "@/components/Markdown";
 import FlashcardDeck from "@/components/FlashcardDeck";
 import { parseFlashcards } from "@/lib/flashcards";
+import { findSession, removeSessionState, updateSession } from "@/lib/sessionState";
 
 type Mode = "tutor" | "solve" | "quiz" | "flashcards" | "summarize";
 type Message = { role: "user" | "assistant"; content: string; mode?: Mode };
@@ -109,23 +110,30 @@ export default function StudyWorkspace() {
   }, [input]);
 
   function updateActive(patch: Partial<Session>) {
-    setSessions(prev => prev.map(s => s.id === activeId ? { ...s, ...patch, updatedAt: Date.now() } : s));
+    setSessions(prev => updateSession(prev, activeId, patch));
   }
   function newSession() {
     const next = makeSession();
     setSessions(prev => [next, ...prev]);
     setActiveId(next.id); setSubject("General"); setMode("tutor"); setInput(""); setError(""); setSidebarOpen(false);
   }
-  function openSession(session: Session) {
+  function openSession(sessionId: string) {
+    const session = findSession(sessions, sessionId);
+    if (!session) return;
     setActiveId(session.id); setSubject(session.subject); setMode(session.mode); setError(""); setSidebarOpen(false);
   }
   function removeSession(id: string) {
-    const next = sessions.filter(s => s.id !== id);
-    if (!next.length) {
+    const next = removeSessionState(sessions, id, activeId);
+    if (!next.sessions.length) {
       const fresh = makeSession(); setSessions([fresh]); setActiveId(fresh.id); setSubject("General"); setMode("tutor");
     } else {
-      setSessions(next);
-      if (activeId === id) { setActiveId(next[0].id); setSubject(next[0].subject); setMode(next[0].mode); }
+      setSessions(next.sessions);
+      if (next.activeId !== activeId) {
+        const selected = findSession(next.sessions, next.activeId);
+        if (selected) {
+          setActiveId(selected.id); setSubject(selected.subject); setMode(selected.mode);
+        }
+      }
     }
   }
   function chooseMode(next: Mode) { setMode(next); updateActive({ mode: next }); }
@@ -220,7 +228,7 @@ export default function StudyWorkspace() {
         <div className="history">
           {sessions.map(s => (
             <div key={s.id} className={`history-item ${s.id === activeId ? "selected" : ""}`}>
-              <button className="history-open" onClick={() => openSession(s)} title={s.title}>{s.title}</button>
+              <button className="history-open" onClick={() => openSession(s.id)} title={s.title}>{s.title}</button>
               <button className="history-delete" onClick={() => removeSession(s.id)} aria-label={`Delete ${s.title}`}><Trash2 size={14} /></button>
             </div>
           ))}
