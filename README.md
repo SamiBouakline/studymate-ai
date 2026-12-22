@@ -74,7 +74,8 @@ studymate-ai/
 │   ├── rateLimit.ts           # Sliding-window rate limiter
 │   └── sse.ts                 # Parses streamed events
 ├── tests/
-│   └── lib.test.ts            # Unit tests for everything in lib/
+│   ├── lib.test.ts            # Unit tests for shared utilities
+│   └── chat-route.test.ts     # API route validation, errors, and streaming
 ├── .github/workflows/ci.yml   # Tests, type check, and build on every push
 ├── .env.example
 ├── package.json
@@ -83,7 +84,7 @@ studymate-ai/
 
 ## Run it locally
 
-You need Node.js 22 or newer (the test script relies on built-in TypeScript support) and a free API key from the [Groq Console](https://console.groq.com/).
+You need Node.js 22 or newer and a free API key from the [Groq Console](https://console.groq.com/). The test runner uses `tsx` to execute the TypeScript tests.
 
 ```bash
 npm install
@@ -104,12 +105,13 @@ npm run dev
 ## Tests and checks
 
 ```bash
-npm test            # unit tests for the logic in lib/
+npm test            # utility and API route tests
+npm run lint        # ESLint
 npm run typecheck   # TypeScript, no emit
 npm run build       # production build
 ```
 
-The same three steps run automatically on GitHub for every push, as shown by the badge at the top of this file.
+All four checks run automatically in GitHub Actions on pushes and pull requests: lint, tests, type checking, and a production build. The badge at the top links to the workflow.
 
 ## Deploy your own copy
 
@@ -123,7 +125,7 @@ Never commit a real API key. `.env.local` is excluded by `.gitignore`.
 ## Known limitations
 
 - Chat history lives in your browser's local storage, so it is not synced across devices and clears if you clear site data.
-- Rate limiting is per server instance, not global.
+- Rate limiting is per server instance, not global; use a shared store such as Redis for consistent limits across serverless instances.
 - Quizzes are conducted as a conversation, not as scored interactive cards.
 - AI-generated answers can be wrong. Check important academic information against your course materials.
 
