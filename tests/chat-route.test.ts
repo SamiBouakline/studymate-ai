@@ -97,7 +97,7 @@ test("chat route streams assistant text from the provider", async () => {
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Newton"}}]}\n'));
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":" \\u0027s second law."}}]}\n'));
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":" second law."}}]}\n'));
         controller.enqueue(encoder.encode("data: [DONE]\n"));
         controller.close();
       }
@@ -109,7 +109,7 @@ test("chat route streams assistant text from the provider", async () => {
 
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") || "", /text\/plain/);
-  assert.equal(await response.text(), "Newton 's second law.");
+  assert.equal(await response.text(), "Newton second law.");
   assert.equal(receivedRequest?.method, "POST");
   assert.equal((receivedRequest?.headers as Record<string, string>).Authorization, "Bearer test-key");
 
