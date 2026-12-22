@@ -37,7 +37,7 @@ Built with Next.js, TypeScript, Tailwind CSS, and the Groq API.
 | AI | Groq API (`openai/gpt-oss-20b`) |
 | Rendering | react-markdown, remark-gfm, remark-math, rehype-katex |
 | Icons | lucide-react |
-| Testing and CI | Node's built-in test runner, GitHub Actions |
+| Testing and CI | TypeScript tests with `tsx`, Node.js test runner, GitHub Actions |
 | Hosting | Vercel |
 
 ## How it works
@@ -70,11 +70,15 @@ studymate-ai/
 │   └── Markdown.tsx           # Markdown and math renderer
 ├── lib/
 │   ├── flashcards.ts          # Parses model output into cards
+│   ├── flashcardState.ts      # Flashcard navigation and progress state
 │   ├── math.ts                # Normalizes math delimiters
 │   ├── rateLimit.ts           # Sliding-window rate limiter
+│   ├── sessionState.ts        # Session selection, updates, and deletion
 │   └── sse.ts                 # Parses streamed events
 ├── tests/
-│   └── lib.test.ts            # Unit tests for everything in lib/
+│   ├── chat-route.test.ts     # API validation, provider failures, and streaming
+│   ├── interaction-state.test.ts # Flashcard and session interaction state
+│   └── lib.test.ts            # Utility unit tests
 ├── .github/workflows/ci.yml   # Tests, type check, and build on every push
 ├── .env.example
 ├── package.json
@@ -83,7 +87,7 @@ studymate-ai/
 
 ## Run it locally
 
-You need Node.js 22 or newer (the test script relies on built-in TypeScript support) and a free API key from the [Groq Console](https://console.groq.com/).
+You need Node.js 22 or newer and a free API key from the [Groq Console](https://console.groq.com/).
 
 ```bash
 npm install
@@ -104,12 +108,13 @@ npm run dev
 ## Tests and checks
 
 ```bash
-npm test            # unit tests for the logic in lib/
-npm run typecheck   # TypeScript, no emit
-npm run build       # production build
+npm run lint       # Next.js ESLint checks
+npm test           # utility, API route, and interaction-state tests
+npm run typecheck  # TypeScript, no emit
+npm run build      # production build
 ```
 
-The same three steps run automatically on GitHub for every push, as shown by the badge at the top of this file.
+The same four checks run automatically on GitHub for every push, as shown by the badge at the top of this file. The test suite covers math and flashcard parsing, rate limiting, streamed provider responses, API request validation, flashcard navigation/progress, and session updates/deletion.
 
 ## Deploy your own copy
 
@@ -124,6 +129,7 @@ Never commit a real API key. `.env.local` is excluded by `.gitignore`.
 
 - Chat history lives in your browser's local storage, so it is not synced across devices and clears if you clear site data.
 - Rate limiting is per server instance, not global.
+- Dependency versions are declared in `package.json`; a committed lockfile is still a recommended follow-up for fully reproducible installs.
 - Quizzes are conducted as a conversation, not as scored interactive cards.
 - AI-generated answers can be wrong. Check important academic information against your course materials.
 
