@@ -37,7 +37,7 @@ Built with Next.js, TypeScript, Tailwind CSS, and the Groq API.
 | AI | Groq API (`openai/gpt-oss-20b`) |
 | Rendering | react-markdown, remark-gfm, remark-math, rehype-katex |
 | Icons | lucide-react |
-| Testing and CI | Node's built-in test runner, GitHub Actions |
+| Testing and CI | TypeScript tests with `tsx`, Node.js test runner, GitHub Actions |
 | Hosting | Vercel |
 
 ## How it works
@@ -83,7 +83,7 @@ studymate-ai/
 
 ## Run it locally
 
-You need Node.js 22 or newer (the test script relies on built-in TypeScript support) and a free API key from the [Groq Console](https://console.groq.com/).
+You need Node.js 22 or newer and a free API key from the [Groq Console](https://console.groq.com/).
 
 ```bash
 npm install
