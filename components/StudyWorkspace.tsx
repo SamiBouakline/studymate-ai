@@ -271,7 +271,7 @@ export default function StudyWorkspace() {
                   return (
                     <div key={i} className="msg msg-ai">
                       {cards.length >= 2
-                        ? <FlashcardDeck cards={cards} />
+                        ? <FlashcardDeck key={`${activeId}-${i}-${m.content}`} cards={cards} />
                         : <div className="markdown"><Markdown>{m.content}</Markdown></div>}
                     </div>
                   );
