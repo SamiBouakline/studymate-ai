@@ -108,12 +108,13 @@ npm run dev
 ## Tests and checks
 
 ```bash
-npm test            # unit tests for the logic in lib/
-npm run typecheck   # TypeScript, no emit
-npm run build       # production build
+npm run lint       # Next.js ESLint checks
+npm test           # utility, API route, and interaction-state tests
+npm run typecheck  # TypeScript, no emit
+npm run build      # production build
 ```
 
-The same three steps run automatically on GitHub for every push, as shown by the badge at the top of this file.
+The same four checks run automatically on GitHub for every push, as shown by the badge at the top of this file. The test suite covers math and flashcard parsing, rate limiting, streamed provider responses, API request validation, flashcard navigation/progress, and session updates/deletion.
 
 ## Deploy your own copy
 
