@@ -70,11 +70,15 @@ studymate-ai/
 │   └── Markdown.tsx           # Markdown and math renderer
 ├── lib/
 │   ├── flashcards.ts          # Parses model output into cards
+│   ├── flashcardState.ts      # Flashcard navigation and progress state
 │   ├── math.ts                # Normalizes math delimiters
 │   ├── rateLimit.ts           # Sliding-window rate limiter
+│   ├── sessionState.ts        # Session selection, updates, and deletion
 │   └── sse.ts                 # Parses streamed events
 ├── tests/
-│   └── lib.test.ts            # Unit tests for everything in lib/
+│   ├── chat-route.test.ts     # API validation, provider failures, and streaming
+│   ├── interaction-state.test.ts # Flashcard and session interaction state
+│   └── lib.test.ts            # Utility unit tests
 ├── .github/workflows/ci.yml   # Tests, type check, and build on every push
 ├── .env.example
 ├── package.json
@@ -124,6 +128,7 @@ Never commit a real API key. `.env.local` is excluded by `.gitignore`.
 
 - Chat history lives in your browser's local storage, so it is not synced across devices and clears if you clear site data.
 - Rate limiting is per server instance, not global.
+- Dependency versions are declared in `package.json`; a committed lockfile is still a recommended follow-up for fully reproducible installs.
 - Quizzes are conducted as a conversation, not as scored interactive cards.
 - AI-generated answers can be wrong. Check important academic information against your course materials.
 
