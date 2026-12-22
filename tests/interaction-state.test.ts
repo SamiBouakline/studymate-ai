@@ -43,11 +43,11 @@ test("marking a flashcard known records progress and advances to the next card",
 });
 
 test("marking the last flashcard keeps the index and completes the deck", () => {
-  const last = { ...createFlashcardProgress(2), index: 1 };
+  const last = { ...createFlashcardProgress(2), index: 1, known: [true, false] };
   const finished = flashcardProgressReducer(last, { type: "mark", known: true });
-  assert.deepEqual(finished.known, [false, true]);
+  assert.deepEqual(finished.known, [true, true]);
   assert.equal(finished.index, 1);
-  assert.equal(finished.known.every(Boolean), false);
+  assert.equal(finished.known.every(Boolean), true);
 });
 
 test("restarting a deck clears known progress and returns to the first question", () => {
