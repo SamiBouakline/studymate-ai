@@ -8,6 +8,8 @@ export const maxDuration = 60;
 const MODEL = "openai/gpt-oss-20b";
 const MAX_MESSAGES = 30;
 const MAX_MESSAGE_CHARS = 8000;
+const MAX_TOTAL_MESSAGE_CHARS = 48_000;
+const MAX_REQUEST_BYTES = 96 * 1024;
 const INTERRUPTED = "\n\n*The response was interrupted. Please try again.*";
 
 // 20 requests per visitor per 10 minutes. Best effort on serverless; see lib/rateLimit.ts.
@@ -29,6 +31,44 @@ function clientKey(request: NextRequest): string {
   return ip || "unknown";
 }
 
+class PayloadTooLargeError extends Error {}
+
+async function readBoundedJson(request: NextRequest): Promise<unknown> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength && /^\d+$/.test(contentLength) && Number(contentLength) > MAX_REQUEST_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("Missing request body");
+
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytesRead = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytesRead += value.byteLength;
+      if (bytesRead > MAX_REQUEST_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new PayloadTooLargeError();
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(text);
+}
+
+function promptValue(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, 80)
+    : fallback;
+}
+
 function errorResponse(message: string, status: number, headers?: Record<string, string>) {
   return NextResponse.json({ error: message }, { status, headers });
 }
@@ -47,33 +87,51 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let body: { messages?: ChatMessage[]; subject?: string; level?: string; mode?: string };
+    let parsedBody: unknown;
     try {
-      body = await request.json();
-    } catch {
+      parsedBody = await readBoundedJson(request);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeError) {
+        return errorResponse("The request is too large. Shorten the conversation and try again.", 413);
+      }
       return errorResponse("The request could not be read. Please try again.", 400);
     }
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      return errorResponse("Please send a valid JSON conversation request.", 400);
+    }
+
+    const body = parsedBody as { messages?: unknown; subject?: unknown; level?: unknown; mode?: unknown };
     const { messages, subject, level, mode } = body;
 
     if (!Array.isArray(messages) || messages.length === 0 || messages.length > MAX_MESSAGES) {
       return errorResponse(`Please send a valid conversation (up to ${MAX_MESSAGES} messages).`, 400);
     }
-    const cleanMessages = messages
-      .filter(m =>
-        m && (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string" && m.content.trim().length > 0
-      )
-      // Forward only the fields the provider accepts.
-      .map(m => ({ role: m.role, content: m.content }));
-    if (!cleanMessages.length || cleanMessages.some(m => m.content.length > MAX_MESSAGE_CHARS)) {
-      return errorResponse("A message is empty or too long. Please shorten it and try again.", 400);
+    const cleanMessages: ChatMessage[] = [];
+    for (const candidate of messages) {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+        return errorResponse("A message is empty, invalid, or too long. Please correct it and try again.", 400);
+      }
+      const message = candidate as Record<string, unknown>;
+      if (
+        (message.role !== "user" && message.role !== "assistant") ||
+        typeof message.content !== "string" ||
+        message.content.trim().length === 0 ||
+        message.content.length > MAX_MESSAGE_CHARS
+      ) {
+        return errorResponse("A message is empty, invalid, or too long. Please correct it and try again.", 400);
+      }
+      cleanMessages.push({ role: message.role, content: message.content });
+    }
+    const totalMessageChars = cleanMessages.reduce((total, message) => total + message.content.length, 0);
+    if (totalMessageChars > MAX_TOTAL_MESSAGE_CHARS) {
+      return errorResponse("The conversation is too long. Start a new session or remove older messages.", 413);
     }
 
     const modeKey = typeof mode === "string" && Object.prototype.hasOwnProperty.call(MODES, mode) ? mode : "tutor";
 
     const systemPrompt = `You are StudyMate AI, a supportive but intellectually honest study assistant.
-Student level: ${String(level || "High school").slice(0, 80)}.
-Subject: ${String(subject || "General").slice(0, 80)}.
+Student level: ${promptValue(level, "High school")}.
+Subject: ${promptValue(subject, "General")}.
 Learning mode: ${modeKey}.
 ${MODES[modeKey]}
 
