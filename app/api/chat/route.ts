@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     const cleanMessages: ChatMessage[] = [];
     for (const candidate of messages) {
       if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-        return errorResponse("A message is empty, invalid, or too long. Please correct it and try again.", 400);
+        return errorResponse("A message is empty or too long, or uses an invalid role. Please correct it and try again.", 400);
       }
       const message = candidate as Record<string, unknown>;
       if (
