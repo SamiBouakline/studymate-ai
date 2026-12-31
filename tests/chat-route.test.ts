@@ -74,6 +74,31 @@ test("chat route rejects messages that exceed the character limit", async () => 
   assert.equal(response.status, 400);
 });
 
+test("chat route rejects a non-object JSON payload", async () => {
+  process.env.GROQ_API_KEY = "test-key";
+  const response = await POST(makeRequest("null"));
+  assert.equal(response.status, 400);
+});
+
+test("chat route rejects bodies above the byte limit before contacting Groq", async () => {
+  process.env.GROQ_API_KEY = "test-key";
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    return new Response("unexpected", { status: 200 });
+  };
+  const response = await POST(makeRequest(JSON.stringify({ messages: [], extra: "x".repeat(100 * 1024) })));
+  assert.equal(response.status, 413);
+  assert.equal(called, false);
+});
+
+test("chat route rejects conversations above the aggregate character budget", async () => {
+  process.env.GROQ_API_KEY = "test-key";
+  const messages = Array.from({ length: 7 }, () => ({ role: "user", content: "x".repeat(8000) }));
+  const response = await POST(makeRequest(JSON.stringify({ messages })));
+  assert.equal(response.status, 413);
+});
+
 test("chat route maps an upstream provider failure to 502", async () => {
   process.env.GROQ_API_KEY = "test-key";
   globalThis.fetch = async () => new Response(

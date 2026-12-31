@@ -32,7 +32,7 @@ Built with Next.js, TypeScript, Tailwind CSS, and the Groq API.
 
 | Layer | Technology |
 |---|---|
-| Framework | Next.js 14 (App Router), React 18, TypeScript |
+| Framework | Next.js 15 (App Router), React 18, TypeScript |
 | Styling | Tailwind CSS and custom CSS |
 | AI | Groq API (`openai/gpt-oss-20b`) |
 | Rendering | react-markdown, remark-gfm, remark-math, rehype-katex |
