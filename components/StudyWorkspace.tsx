@@ -45,6 +45,8 @@ const modes: {
   }
 ];
 
+const EMPTY_MESSAGES: Message[] = [];
+
 const subjects = ["General", "Mathematics", "Physics", "Chemistry", "Biology", "Computer Science", "English", "History"];
 const levels = ["Grade 9", "Grade 10", "Grade 11", "Grade 12", "University", "Self-study"];
 
@@ -94,7 +96,7 @@ export default function StudyWorkspace() {
   }, [sessions, loading]);
 
   const active = useMemo(() => sessions.find(s => s.id === activeId), [sessions, activeId]);
-  const messages = active?.messages || [];
+  const messages = active?.messages ?? EMPTY_MESSAGES;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: loading ? "auto" : "smooth", block: "end" });
