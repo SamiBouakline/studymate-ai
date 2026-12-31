@@ -55,6 +55,10 @@ The browser never talks to the AI provider directly. The chat interface sends th
 - **Math formatting.** Language models often write equations as `\( ... \)` and `\[ ... \]`, which Markdown renderers mangle. `lib/math.ts` converts them to `$...$` and `$$...$$` before rendering and leaves code blocks untouched.
 - **Structured flashcards from free text.** The flashcard prompt requests a fixed `**Q:** / **A:**` format, and `lib/flashcards.ts` parses it tolerantly (numbering, blank lines, multi-line answers, intro and closing text). If parsing finds fewer than two cards, the reply is shown as normal Markdown instead.
 
+## Architecture
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the request lifecycle, streaming protocol, server-side provider boundary, cancellation behavior, and local session storage model.
+
 ## Project structure
 
 ```text
